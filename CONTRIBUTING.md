@@ -22,7 +22,7 @@ All tests use local mock HTTP servers and do not call a real LLM or GitHub API.
 ## Project layout
 
 - `scripts/pr-agent.mjs` — agent loop, `read_file` tool, LLM client, GitHub comment client, and CLI.
-- `.github/workflows/pr-agent.yml` — workflow for pull request reviews.
+- `.github/workflows/pr-agent-guard.yml` — workflow for pull request reviews.
 - `.github/workflows/ci.yml` — test workflow for this repository.
 - `test/pr-agent.test.mjs` — unit and end-to-end tests.
 

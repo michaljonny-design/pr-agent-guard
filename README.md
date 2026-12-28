@@ -59,7 +59,7 @@ The template also includes this project's CI workflow, issue templates, and cont
 
 Copy these two files into your project, keeping their paths:
 
-- `.github/workflows/pr-agent.yml`
+- `.github/workflows/pr-agent-guard.yml`
 - `scripts/pr-agent.mjs`
 
 The workflow assumes:
@@ -68,7 +68,7 @@ The workflow assumes:
 - `npm test` runs your test suite.
 - An `LLM_API_KEY` Actions secret is configured.
 
-If your project uses a different package manager or test command, edit the **Install dependencies** and **Capture diff and test logs** steps in `.github/workflows/pr-agent.yml`. The agent only needs `pr_diff.patch`, `test_output.log`, and `TEST_EXIT_CODE`, so any command that produces them will work.
+If your project uses a different package manager or test command, edit the **Install dependencies** and **Capture diff and test logs** steps in `.github/workflows/pr-agent-guard.yml`. The agent only needs `pr_diff.patch`, `test_output.log`, and `TEST_EXIT_CODE`, so any command that produces them will work.
 
 > No lockfile yet? Run `npm install` once and commit `package-lock.json`, or replace `npm ci` with `npm install` in the workflow.
 
