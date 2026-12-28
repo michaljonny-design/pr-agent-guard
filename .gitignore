@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+
+# Local agent inputs/outputs
+pr_diff.patch
+test_output.log
+review.md
+
+# Never commit real secrets
+.env
+.env.*

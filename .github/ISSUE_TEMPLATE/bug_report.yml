@@ -1,0 +1,47 @@
+name: Bug report
+description: Report something that is not working as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve PR Agent Guard. Remove API keys, tokens, and private repository content from any logs before posting.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include the command or workflow step you ran and the relevant output.
+      placeholder: The Agentic PR Guard job failed with ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: LLM provider and model
+      placeholder: Gemini / gemini-3.5-flash-lite
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      placeholder: "20.x"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or review output
+      description: Redact secrets first.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I removed API keys, tokens, and private repository data from the information above.
+          required: true
