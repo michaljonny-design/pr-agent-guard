@@ -3,7 +3,7 @@
 An agentic PR review and CI guard for GitHub Actions. On every pull request it:
 
 1. Captures the PR diff (capped at **8,000 characters**) and the last **100 lines** of `npm test` output.
-2. Sends the evidence to an OpenAI-compatible LLM (DeepSeek by default).
+2. Sends the evidence to an OpenAI-compatible LLM (DeepSeek by default; Google Gemini, OpenAI, OpenRouter, etc. also work).
 3. Runs a single-tool agent loop that lets the model call `read_file` **at most 2 times in total**, so it can inspect up to 2 repository files (with safe path handling and line/size limits).
 4. Posts a concise Markdown review with root-cause diagnosis and `suggestion` blocks as a PR comment, or updates its previous comment on later pushes.
 
@@ -98,6 +98,54 @@ Optional repository **variables** (Settings → Secrets and variables → Action
 2. Open a pull request.
 3. The **Agentic PR Guard** workflow runs, writes `review.md`, and posts a comment with the diagnosis.
 4. Push another commit: the workflow runs again and **updates the existing bot comment** instead of spamming a new one.
+
+## Using Google Gemini instead of DeepSeek
+
+Gemini exposes an OpenAI-compatible chat completions endpoint with function/tool calling, so no code changes are needed. Use repository **variables** to point the agent at Gemini and store your Gemini API key in the same `LLM_API_KEY` secret.
+
+### 1. Get a Gemini API key
+
+1. Go to **Google AI Studio → API keys**: **https://aistudio.google.com/apikey** and sign in with a Google account.
+2. Accept the terms. New users get a default project and API key; otherwise click **Create API key**.
+3. Copy the key. For better security, restrict it to the **Generative Language API** in AI Studio / Google Cloud if your project setup allows it.
+4. Never commit the key or paste it into a PR, issue, or chat.
+
+New accounts start on the **Free tier**, which includes `gemini-helium` at no charge within rate limits (RPM/TPM/RPD limits are shown on the AI Studio rate-limit page). The **Paid tier** is enabled by linking a billing account and prepaying (usually a $5 minimum) in AI Studio.
+
+### 2. Configure the workflow
+
+Set the secret:
+
+- **Settings → Secrets and variables → Actions → New repository secret**
+  - Name: `LLM_API_KEY`
+  - Value: your Gemini API key
+
+Set both repository **variables** (**Settings → Secrets and variables → Actions → Variables → New repository variable**):
+
+| Variable | Value |
+| --- | --- |
+| `LLM_MODEL` | `gemini-helium` (current Gemini 4 Flash-class model; tool calling and Free tier supported) |
+| `LLM_API_URL` | `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` |
+
+Use the exact URL including `/chat/completions`; the `/v1beta/openai/` base URL alone is for SDKs that append the path themselves.
+
+Or with the GitHub CLI:
+
+```bash
+gh variable set LLM_MODEL --body "gemini-helium"
+gh variable set LLM_API_URL --body "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+gh secret set LLM_API_KEY --body "your-gemini-api-key"
+```
+
+Other Gemini models work too if they support function calling: `gemini-4-neon` and `gemini-4-carbon` are stronger paid-only options (not available on the Free tier). If a model is unavailable on your tier, the workflow fails with an API error naming the model.
+
+### 3. What changes on Gemini
+
+- **Tool calling:** the single `read_file` tool and the 2-call budget stay enforced by this script; Gemini only decides which file/range to request. Path blocking, symlink escape checks, secret-file blocking, and redaction are unchanged.
+- **Temperature:** Gemini 4 models (`gemini-helium`, `gemini-4-neon`, `gemini-4-carbon`, etc.) are thinking models and **silently ignore `temperature`** (HTTP 200, no warning), and thinking cannot be turned off. The script still sends `temperature: 0.1` for other providers; Gemini simply uses its own default sampling. The script does **not** send DeepSeek's `thinking` field to Gemini.
+- **Privacy — free vs paid:** Google states that content sent on the **Free tier is used to improve Google products**, while **Paid tier content is not**. PR diffs, test logs, and any lines `read_file` inspects are sent to Gemini, so use the Paid tier (or another provider) for private/proprietary repositories; the Free tier is reasonable for public or test repos only.
+- **Cost:** `gemini-helium` Paid tier is listed at $1.50 per 1M input tokens and $7.50 per 1M output tokens (thinking tokens count as output), so a PR review costs roughly a few cents or less; Free tier is $0 within limits.
+- **Rate limits:** a PR run makes 1–5 Gemini calls. Free-tier RPM/RPD limits can produce HTTP 429 responses; the client retries transient 429s automatically, and `concurrency` cancels outdated runs when new commits are pushed.
 
 ## Using it in an existing repository
 
@@ -201,7 +249,7 @@ The LLM client retries transient failures (network errors, HTTP 408/409/429 and 
 
 - Diff capping, log tailing, secret redaction, and prompt construction.
 - `read_file` ranges, truncation, path traversal, symlink escapes, blocked secret files, and binary detection.
-- LLM request shape, DeepSeek thinking-mode handling, non-DeepSeek endpoint compatibility, auth header, error handling, and retry logic.
+- LLM request shape, DeepSeek thinking-mode handling, Gemini/OpenAI-compatible endpoint compatibility, auth header, error handling, and retry logic.
 - Tool loop: 2-call budget, denial of the third read, repeated-read accounting, `reasoning_content` pass-through, invalid tool calls, and forced finalization.
 - Comment formatting, marker deduplication, size caps, create/update behaviour, and foreign-marker protection.
 - End-to-end CLI runs against local mock LLM and GitHub HTTP servers: tool call → comment creation → comment update on re-run, dry-run mode, and missing-key failure.

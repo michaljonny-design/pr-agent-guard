@@ -308,7 +308,7 @@ test('requestChatCompletion sends an OpenAI-compatible request and surfaces erro
   );
 });
 
-test('requestChatCompletion keeps non-DeepSeek endpoints free of DeepSeek-only fields', async () => {
+test('requestChatCompletion supports Gemini OpenAI compatibility without DeepSeek-only fields', async () => {
   const bodies = [];
   const fetchImpl = async (url, init) => {
     bodies.push({ url, body: JSON.parse(init.body) });
@@ -316,14 +316,21 @@ test('requestChatCompletion keeps non-DeepSeek endpoints free of DeepSeek-only f
   };
 
   await requestChatCompletion({
-    apiKey: 'key',
-    apiUrl: 'https://api.openai.com/v1/chat/completions',
-    model: 'gpt-4o-mini',
+    apiKey: 'gemini-key',
+    apiUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    model: 'gemini-helium',
     messages: [{ role: 'user', content: 'hi' }],
+    tools: [{ type: 'function', function: { name: 'read_file' } }],
     fetchImpl,
   });
-  assert.equal(bodies[0].body.model, 'gpt-4o-mini');
+  assert.equal(
+    bodies[0].url,
+    'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+  );
+  assert.equal(bodies[0].body.model, 'gemini-helium');
   assert.equal(bodies[0].body.temperature, 0.1);
+  assert.equal(bodies[0].body.tool_choice, 'auto');
+  assert.equal(bodies[0].body.tools.length, 1);
   assert.equal('thinking' in bodies[0].body, false);
 
   await requestChatCompletion({
