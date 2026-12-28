@@ -1,0 +1,15 @@
+{
+  "name": "pr-agent-guard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Agentic PR review and CI guard for GitHub Actions: reads the PR diff, inspects up to two failing files, and posts a root-cause review with suggestion blocks.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "review": "node scripts/pr-agent.mjs",
+    "review:dry": "node scripts/pr-agent.mjs --dry-run"
+  }
+}
