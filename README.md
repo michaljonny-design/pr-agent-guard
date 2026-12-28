@@ -154,6 +154,22 @@ Never commit API keys or paste them into an issue or pull request.
 
 PRs from forks are skipped because GitHub does not pass repository secrets or write tokens to them. To test the full flow, use a branch in the same repository.
 
+### Example review
+
+When a PR introduces a broken `add()` function that subtracts instead of adds, PR Agent Guard posts a comment like this:
+
+> The pull request fails CI because the `add` function in `src/calculator.js` incorrectly performs subtraction (`a - b`) instead of addition (`a + b`), causing the test `add returns the sum of two numbers` to fail.
+>
+> **Suggested Fix**
+>
+> ```suggestion
+> export function add(a, b) {
+>   return a + b;
+> }
+> ```
+
+The hidden marker at the top of the comment lets later workflow runs find and update the same comment. You can see the full review on [PR #1](https://github.com/michaljonny-design/pr-agent-guard/pull/1#issuecomment-8138156493).
+
 ## Local usage
 
 Run the test suite (all 22 tests use local mock HTTP servers; no real LLM or GitHub calls are made):
