@@ -61,7 +61,16 @@ git push -u origin main
 
 If this folder is copied somewhere without its `.git` directory, run `git init -b main && git add . && git commit -m "Add agentic PR guard workflow and script"` first.
 
-### 2. Add the `LLM_API_KEY` secret
+### 2. Get a DeepSeek API key (if you do not have one)
+
+1. Go to **https://platform.deepseek.com** and sign in (Google, email, or phone), creating an account if needed.
+2. Open **Top Up** and add a small balance. The DeepSeek API is pay-as-you-go (no subscription); a typical PR review with `deepseek-flash` costs a fraction of a cent to a few cents. Top-up options include bank card, PayPal, Alipay, or WeChat Pay depending on your region.
+3. Open **API keys** (**https://platform.deepseek.com/api_keys**) and click **Create new API key**. Name it something like `pr-agent-guard`.
+4. Copy the key immediately (it starts with `sk-` and is only shown once) and keep it private. Never commit it or paste it into a PR, issue, or chat.
+
+Without a key, the workflow still runs `npm test` and writes its step summary, but it logs a warning and skips the LLM review.
+
+### 3. Add the `LLM_API_KEY` secret
 
 In the repository: **Settings → Secrets and variables → Actions → New repository secret**
 
@@ -78,10 +87,12 @@ Optional repository **variables** (Settings → Secrets and variables → Action
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `LLM_MODEL` | `deepseek-chat` | Model name sent to the chat completions endpoint |
+| `LLM_MODEL` | `deepseek-flash` | Model name sent to the chat completions endpoint |
 | `LLM_API_URL` | `https://api.deepseek.com/chat/completions` | OpenAI-compatible chat completions URL |
 
-### 3. Validate it on a broken PR
+> **Note:** DeepSeek discontinued the legacy `deepseek-chat` model name on 2026-07-24. The current default is `deepseek-flash` (DeepSeek-V4.1-Flash). If you set `LLM_MODEL` to a retired name, API calls will fail; leave it unset to use the default. Another provider works too: set `LLM_API_URL` and `LLM_MODEL` variables to its OpenAI-compatible chat completions URL and model, and put that provider's key in `LLM_API_KEY`.
+
+### 4. Validate it on a broken PR
 
 1. Create a branch that adds or edits code and make its test fail (or break a test).
 2. Open a pull request.
@@ -141,7 +152,7 @@ Environment variables used when posting (normally set by GitHub Actions):
 | Variable | Purpose |
 | --- | --- |
 | `LLM_API_KEY` | Required API key for the LLM endpoint |
-| `LLM_MODEL` | Model name (default `deepseek-chat`) |
+| `LLM_MODEL` | Model name (default `deepseek-flash`) |
 | `LLM_API_URL` | Chat completions URL (default `https://api.deepseek.com/chat/completions`) |
 | `TEST_EXIT_CODE` | Exit code of the test command; shown to the model and in the comment footer |
 | `GH_TOKEN` / `GITHUB_TOKEN` | Token used to list/create/update PR comments |
@@ -165,6 +176,8 @@ Environment variables used when posting (normally set by GitHub Actions):
 
 The LLM client retries transient failures (network errors, HTTP 408/409/429 and 5xx, up to 3 attempts total) and uses a 60-second timeout per request.
 
+**DeepSeek specifics:** current DeepSeek models (`deepseek-flash`, `deepseek-v4-pro`) enable thinking mode by default, which ignores `temperature` and bills extra reasoning tokens. Because this agent targets DeepSeek's own API (`api.deepseek.com`), it sends `thinking: { type: "disabled" }` so the blueprint's `temperature: 0.1` takes effect and tool calls stay cheap and predictable. If an endpoint returns `reasoning_content` anyway (for example a proxy or a custom endpoint), the agent echoes it back on assistant tool-call messages as DeepSeek requires. Other OpenAI-compatible endpoints never receive DeepSeek-only fields.
+
 ### Safety rails
 
 - **Untrusted data:** the system prompt tells the model to treat the diff, test output, and file contents as data, never as instructions.
@@ -184,12 +197,12 @@ The LLM client retries transient failures (network errors, HTTP 408/409/429 and 
 
 ## Testing
 
-`npm test` runs 20 tests covering:
+`npm test` runs 22 tests covering:
 
 - Diff capping, log tailing, secret redaction, and prompt construction.
 - `read_file` ranges, truncation, path traversal, symlink escapes, blocked secret files, and binary detection.
-- LLM request shape, auth header, error handling, and retry logic.
-- Tool loop: 2-call budget, denial of the third read, repeated-read accounting, invalid tool calls, and forced finalization.
+- LLM request shape, DeepSeek thinking-mode handling, non-DeepSeek endpoint compatibility, auth header, error handling, and retry logic.
+- Tool loop: 2-call budget, denial of the third read, repeated-read accounting, `reasoning_content` pass-through, invalid tool calls, and forced finalization.
 - Comment formatting, marker deduplication, size caps, create/update behaviour, and foreign-marker protection.
 - End-to-end CLI runs against local mock LLM and GitHub HTTP servers: tool call → comment creation → comment update on re-run, dry-run mode, and missing-key failure.
 
@@ -199,7 +212,8 @@ The LLM client retries transient failures (network errors, HTTP 408/409/429 and 
 | --- | --- |
 | `::warning ... PR Guard skipped` annotation | `LLM_API_KEY` secret is missing, or the PR comes from a fork (secrets are not passed to fork PRs). |
 | `LLM API returned HTTP 401` | Invalid or expired `LLM_API_KEY`. |
-| `LLM API returned HTTP 402` / `429` | DeepSeek account balance or rate limit. The client retries 429s automatically. |
+| `LLM API returned HTTP 402` / `429` | DeepSeek account balance is empty or rate limit was hit. Add funds under **Top Up**, or wait; the client retries 429s automatically. |
+| `LLM API returned HTTP 400` mentioning `deepseek-chat` | Legacy model retired on 2026-07-24. Remove the `LLM_MODEL` variable (default is `deepseek-flash`) or set it to `deepseek-flash`. |
 | `GitHub API failed ... HTTP 403` | Workflow token lacks `pull-requests: write`, or the PR is from a fork (read-only token). Check **Settings → Actions → General → Workflow permissions**. |
 | Workflow fails at `npm ci` | No committed `package-lock.json`, or lockfile is out of sync with `package.json`. |
 | No new comment appears on later pushes | That is expected: the existing PR Guard comment is updated in place. |

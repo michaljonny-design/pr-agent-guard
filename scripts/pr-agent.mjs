@@ -16,7 +16,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 export const COMMENT_MARKER = '<!-- pr-agent-guard:v1 -->';
 export const DEFAULT_LLM_API_URL = 'https://api.deepseek.com/chat/completions';
-export const DEFAULT_LLM_MODEL = 'deepseek-chat';
+export const DEFAULT_LLM_MODEL = 'deepseek-flash';
 export const DEFAULT_BOT_LOGIN = 'github-actions[bot]';
 
 export const LIMITS = Object.freeze({
@@ -344,9 +344,25 @@ function parseRetryAfterMs(value) {
   return undefined;
 }
 
+/** True when the chat completions URL points at DeepSeek's own API. */
+export function isDeepSeekApi(apiUrl) {
+  try {
+    const { hostname } = new URL(apiUrl);
+    return hostname === 'api.deepseek.com' || hostname.endsWith('.deepseek.com');
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Call an OpenAI-compatible chat completions endpoint and return the assistant
  * message. Retries transient network errors, 408/409/429 responses, and 5xx.
+ *
+ * DeepSeek's current models enable thinking mode by default, which ignores
+ * `temperature`. To keep the blueprint's deterministic temperature 0.1 (and
+ * avoid paying for reasoning tokens), DeepSeek requests disable thinking
+ * unless `thinking` is explicitly set to 'enabled' or 'disabled'. Other
+ * endpoints never receive the DeepSeek-specific `thinking` field.
  */
 export async function requestChatCompletion({
   apiKey,
@@ -354,6 +370,7 @@ export async function requestChatCompletion({
   model = DEFAULT_LLM_MODEL,
   messages,
   tools,
+  thinking,
   fetchImpl = fetch,
   timeoutMs = 60_000,
   maxRetries = 2,
@@ -363,6 +380,13 @@ export async function requestChatCompletion({
   if (!apiKey) throw new Error('LLM_API_KEY is required.');
 
   const payload = { model, messages, temperature: 0.1 };
+  const thinkingType =
+    thinking === 'enabled' || thinking === 'disabled'
+      ? thinking
+      : isDeepSeekApi(apiUrl)
+        ? 'disabled'
+        : undefined;
+  if (thinkingType) payload.thinking = { type: thinkingType };
   if (Array.isArray(tools) && tools.length > 0) {
     payload.tools = tools;
     payload.tool_choice = 'auto';
@@ -487,6 +511,7 @@ export async function runAgent({
   apiKey,
   apiUrl = DEFAULT_LLM_API_URL,
   model = DEFAULT_LLM_MODEL,
+  thinking,
   fetchImpl = fetch,
   maxReadCalls = LIMITS.fileReads,
   maxToolRounds = LIMITS.toolRounds,
@@ -510,6 +535,7 @@ export async function runAgent({
       model,
       messages,
       tools: TOOLS,
+      thinking,
       fetchImpl,
       ...requestOptions,
     });
@@ -535,11 +561,18 @@ export async function runAgent({
       },
     }));
 
-    messages.push({
+    const assistantMessage = {
       role: 'assistant',
       content: typeof assistant.content === 'string' ? assistant.content : '',
       tool_calls: toolCalls,
-    });
+    };
+    // DeepSeek requires reasoning_content to be echoed back on every follow-up
+    // request that carries tools. It is absent when thinking mode is disabled,
+    // so this is only added when the endpoint actually returns it.
+    if (typeof assistant.reasoning_content === 'string' && assistant.reasoning_content) {
+      assistantMessage.reasoning_content = assistant.reasoning_content;
+    }
+    messages.push(assistantMessage);
 
     for (const call of toolCalls) {
       const result = executeToolCall({
@@ -564,6 +597,7 @@ export async function runAgent({
     apiUrl,
     model,
     messages,
+    thinking,
     fetchImpl,
     ...requestOptions,
   });

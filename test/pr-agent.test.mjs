@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   COMMENT_MARKER,
+  DEFAULT_LLM_MODEL,
   LIMITS,
   buildUserPrompt,
   formatComment,
@@ -269,7 +270,6 @@ test('requestChatCompletion sends an OpenAI-compatible request and surfaces erro
 
   const message = await requestChatCompletion({
     apiKey: 'secret-key',
-    model: 'deepseek-chat',
     messages: [{ role: 'user', content: 'hi' }],
     tools: [{ type: 'function', function: { name: 'read_file' } }],
     fetchImpl,
@@ -277,8 +277,10 @@ test('requestChatCompletion sends an OpenAI-compatible request and surfaces erro
   assert.equal(message.content, 'hello');
   assert.equal(calls[0].url, 'https://api.deepseek.com/chat/completions');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer secret-key');
-  assert.equal(calls[0].body.model, 'deepseek-chat');
+  assert.equal(calls[0].body.model, DEFAULT_LLM_MODEL);
+  assert.equal(calls[0].body.model, 'deepseek-flash');
   assert.equal(calls[0].body.temperature, 0.1);
+  assert.deepEqual(calls[0].body.thinking, { type: 'disabled' });
   assert.equal(calls[0].body.tool_choice, 'auto');
   assert.equal(calls[0].body.tools.length, 1);
 
@@ -304,6 +306,34 @@ test('requestChatCompletion sends an OpenAI-compatible request and surfaces erro
     }),
     /missing choices\[0\]\.message/,
   );
+});
+
+test('requestChatCompletion keeps non-DeepSeek endpoints free of DeepSeek-only fields', async () => {
+  const bodies = [];
+  const fetchImpl = async (url, init) => {
+    bodies.push({ url, body: JSON.parse(init.body) });
+    return chatResponse({ role: 'assistant', content: 'ok' });
+  };
+
+  await requestChatCompletion({
+    apiKey: 'key',
+    apiUrl: 'https://api.openai.com/v1/chat/completions',
+    model: 'gpt-4o-mini',
+    messages: [{ role: 'user', content: 'hi' }],
+    fetchImpl,
+  });
+  assert.equal(bodies[0].body.model, 'gpt-4o-mini');
+  assert.equal(bodies[0].body.temperature, 0.1);
+  assert.equal('thinking' in bodies[0].body, false);
+
+  await requestChatCompletion({
+    apiKey: 'key',
+    apiUrl: 'https://api.deepseek.com/chat/completions',
+    messages: [{ role: 'user', content: 'hi' }],
+    thinking: 'enabled',
+    fetchImpl,
+  });
+  assert.deepEqual(bodies[1].body.thinking, { type: 'enabled' });
 });
 
 test('requestChatCompletion retries transient failures', async () => {
@@ -360,7 +390,7 @@ test('runAgent makes at most two read_file calls and sends tool results back to 
     testLog: 'AssertionError: expected 3 to equal 1\n',
     testExitCode: 1,
     apiKey: 'test-key',
-    model: 'deepseek-chat',
+    model: 'deepseek-flash',
     fetchImpl: async (url, init) => {
       requests.push({ url, headers: init.headers, body: JSON.parse(init.body) });
       const next = responses.shift();
@@ -447,6 +477,38 @@ test('runAgent counts repeated reads of the same file against the two-call budge
   assert.match(thirdCallResult.content, /file read limit reached/);
   assert.deepEqual(result.filesRead, ['src/a.js']);
   assert.equal(result.toolRounds, 3);
+});
+
+test('runAgent echoes reasoning_content back when a DeepSeek response includes it', async (t) => {
+  const repo = makeTempDir(t);
+  writeFixture(repo, 'src/a.js', 'export const a = 1;\n');
+
+  const requests = [];
+  const responses = [
+    chatResponse({
+      role: 'assistant',
+      content: '',
+      reasoning_content: 'I need to inspect src/a.js before answering.',
+      tool_calls: [toolCall('call_a', 'read_file', { path: 'src/a.js' })],
+    }),
+    chatResponse({ role: 'assistant', content: '## Review\n\nLooks good.' }),
+  ];
+
+  const result = await runAgent({
+    repoRoot: repo,
+    apiKey: 'test-key',
+    thinking: 'enabled',
+    fetchImpl: async (url, init) => {
+      requests.push(JSON.parse(init.body));
+      return responses.shift();
+    },
+  });
+
+  assert.deepEqual(requests[0].thinking, { type: 'enabled' });
+  const assistantMessage = requests[1].messages.find((message) => message.role === 'assistant');
+  assert.equal(assistantMessage.reasoning_content, 'I need to inspect src/a.js before answering.');
+  assert.equal(assistantMessage.tool_calls[0].id, 'call_a');
+  assert.equal(result.review, '## Review\n\nLooks good.');
 });
 
 test('runAgent rejects invalid tool usage without reading outside the repo', async (t) => {
@@ -792,7 +854,8 @@ test('CLI end-to-end: runs the tool loop, posts a comment, then updates it on re
   assert.equal(fs.readFileSync(path.join(repo, 'review.md'), 'utf8'), `${commentBody}\n`);
 
   assert.equal(llmRequests.length, 2);
-  assert.equal(llmRequests[0].model, 'deepseek-chat');
+  assert.equal(llmRequests[0].model, 'deepseek-flash');
+  assert.equal('thinking' in llmRequests[0], false);
   assert.equal(llmRequests[0].messages[0].role, 'system');
   assert.equal(llmRequests[0].tools.length, 1);
   assert.equal(llmRequests[0].tools[0].function.name, 'read_file');
